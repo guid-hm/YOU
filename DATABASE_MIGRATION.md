@@ -24,18 +24,18 @@ If you are recovering data, import and verify the backup before launching the ap
 | Local database | `you_tracker` at `127.0.0.1:5432` |
 | Persistent data directory | `%LOCALAPPDATA%\YOU-Tracker\pgdata-18` |
 | Native startup log | `$HOME\.you-tracker\postgres-18.log` |
-| Generated local credentials | `$HOME\.you-tracker\native.env` |
+| Generated local credentials | `$HOME\.you-tracker\native.env` for setup and migrations, `$HOME\.you-tracker\native-runtime.env` for the app |
 | Full backups by default | `$HOME\.you-tracker\backups` |
-| Schema and database operations | [server/migrations/001_relational.sql](server/migrations/001_relational.sql) and [server/store.js](server/store.js) |
+| Schema and database operations | [migration directory](server/migrations) and [server/store.js](server/store.js) |
 | Connection selection and TLS | [server/config.js](server/config.js) |
 
-Keep the credentials file private and outside the project. The setup command uses the cluster's PostgreSQL administrator to provision the database. The app connects as `you_app`. Keep the data directory and credentials together when retiring a computer. Export a verified full backup before reinstalling or changing major versions. The former Docker container is stopped and its restart policy is disabled. Its volume `you-tracker-pg17` and old `local.env` are left intact as a fallback. They do not receive subsequent edits.
+Keep the credentials file private and outside the project. The setup command uses the cluster's PostgreSQL administrator to provision the database. The migration owner is `you_app`. The app connects as `you_runtime`. Keep the data directory and credentials together when retiring a computer. Export a verified full backup before reinstalling or changing major versions. The former Docker container is stopped and its restart policy is disabled. Its volume `you-tracker-pg17` and old `local.env` are left intact as a fallback. They do not receive subsequent edits.
 
 ## Moving from the original tracker
 
 1. Stop writes from all devices, close the old app and take a database backup with the previous release or your host. Keep a copy of the matching app release.
 2. For a completely fresh start, point the app at a new empty database. To preserve the current tracker, leave the connection unchanged. Keep the old app stopped during and after conversion.
-3. Run `npm.cmd run db:migrate` with the schema owner. Startup also runs pending migrations on Windows, Linux and the Render worker with `YOU_PREFLIGHT=0`. Preflight mode leaves the database alone.
+3. On Windows, run `npm.cmd run db:up` once to provision the restricted local login and apply migrations. For later updates run `npm.cmd run db:migrate` with PostgreSQL running. For a server, follow [the deployment checklist](CI_CD.md). Startup checks migration history and required defaults without altering the database.
 4. Check `npm.cmd run db:status`, then confirm a completed review, an entry, a goal and a draft. Close old installed app windows and reopen to load the new client. Older clients cannot submit full tracker saves.
 5. Export and rehearse a new backup. The new CLI accepts relational backups made with the same migration version. For an old full backup, restore it with the matching previous release into a separate empty database, then upgrade that database. Settings still accepts portable tracker exports.
 
@@ -51,7 +51,7 @@ The [relational schema](server/migrations/001_relational.sql) uses native Postgr
 | `categories`, `category_styles` | Category identity and historical names and colors |
 | `goals`, `goal_versions`, `fields`, `field_versions`, `rules`, `charts` | Stable IDs and versioned goal definitions, including subgoals |
 | `entries`, `daily_checkins`, `journal`, `letters` | Typed field values keyed by field and date, daily completion, lines and correspondence |
-| `reviews`, `review_goals`, `review_checkins`, `review_answers` | Review periods, frozen versions, checked fields and individual answers |
+| `reviews`, `review_goals`, `review_checkins`, `review_questions`, `review_answers` | Review periods, frozen versions, checked fields and individual answers |
 | `drafts`, `draft_values`, `draft_answers` | Unfinished inputs kept separate from measured progress |
 
 Each save updates changed records inside one transaction. A stale device must reload before saving. Correcting an entry updates the measurements used by historical reviews. Editing a goal creates a new definition for current and future reviews. Archiving keeps history intact.
@@ -60,7 +60,7 @@ Each save updates changed records inside one transaction. A stale device must re
 
 ## Before merging database changes
 
-Append a numbered SQL file such as `002_add_units.sql` in `server/migrations`. Keep published files unchanged. The migration runner checks file names and checksums, serializes concurrent startups and rejects unknown newer schemas. Include new tables in the backup list and update the restore tests. Run `npm.cmd run test:db` against a running native PostgreSQL cluster and `npm.cmd run release` before merging. The database tests create and remove randomly named temporary databases. They use synthetic data and ignore the app connection URL.
+Follow [the append-only workflow](CI_CD.md). `npm.cmd run ci` runs the migration checks, release build, production tests and PostgreSQL rehearsals. The database tests create and remove randomly named temporary databases. They use synthetic data and ignore the app connection URL.
 
 For a production rollout, first test the upgrade on an isolated copy of the prior database. Add compatible columns before making them required or removing older columns. Back up before deployment and validate the result before reopening writes. Database migrations do not reverse automatically on a code rollback.
 
@@ -89,24 +89,18 @@ This creates a temporary database with a random name on the native cluster, rest
 
 ## 2. Prepare the destination
 
-Use a new PostgreSQL database or a dedicated empty `you` schema. The importer creates the schema and tables in a transaction. It refuses to overwrite existing tracker rows. It does not copy database users, passwords, unrelated schemas, server configuration or extensions.
+Use a new PostgreSQL database or a dedicated empty `you` schema. Run migrations first to create the schema and required reference data. Import refuses to overwrite existing tracker rows. It does not copy database users, passwords, unrelated schemas, server configuration or extensions.
 
 ### Supabase
 
 1. Create or select a project. Keep `you` private and out of the schemas exposed by the Data API.
 2. In the project's **Connect** panel, use a direct PostgreSQL connection if accessible. For an IPv4-only client, choose the shared **Session** pooler. Copy the exact hostname, database, port and username supplied for that endpoint. See [Supabase connection options](https://supabase.com/docs/guides/database/connecting-to-postgres).
 3. Use a database login for the migration. The Supabase project URL and API keys cannot be used here. If the direct endpoint requires a CA, download the project's root certificate and set `YOU_DB_CA` below. See the [Supabase SSL guide](https://supabase.com/docs/guides/database/connecting-to-postgres/ssl).
-4. If the migration role owns the new schema, give a dedicated runtime login the permissions below and switch to that login after verification. For a session pooler use the username format for the chosen role and project.
+4. Provision a separate restricted runtime login before migrating. Use its PostgreSQL role name in `YOU_RUNTIME_ROLE`. For a session pooler use the provider's required username format in the connection URL.
 
 ### Self-hosted PostgreSQL
 
-Create a UTF-8 database, for example `you_tracker`, on a supported PostgreSQL server. Use a direct connection with a certificate valid for its hostname. Limit network access to the app host. The migration login needs permission to create a schema in the chosen database or ownership of an empty `you` schema. An administrator can prepare the latter with
-
-```sql
-CREATE SCHEMA you AUTHORIZATION you_migrator;
-```
-
-Substitute your actual migration role. No Supabase-specific features are required.
+Create a UTF-8 database, for example `you_tracker`, on a supported PostgreSQL server. Use a direct connection with a certificate valid for its hostname. Limit network access to the app host. The migration login needs permission to create and own the tracker schema. Provision a second ordinary login named `you_runtime` with no ownership, admin privileges or inherited roles. Migration 003 grants it access to application records.
 
 ## 3. Configure and import
 
@@ -123,6 +117,9 @@ Never prefix these settings with `VITE_`. Never put them in the client code or c
 if ($env:YOU_DATABASE_URL -or $env:YOU_DB_CA) { throw "Clear connection overrides first" }
 $env:YOU_DB_CONFIG = Join-Path $HOME '.you-tracker\destination.env'
 if (!(Test-Path -LiteralPath $env:YOU_DB_CONFIG)) { throw "Missing destination file" }
+$env:YOU_RUNTIME_ROLE = 'you_runtime'
+npm.cmd run db:migrate
+if ($LASTEXITCODE -ne 0) { throw "Migration failed" }
 npm.cmd run db:import -- "$backup"
 if ($LASTEXITCODE -ne 0) { throw "Import failed. Keep using the source." }
 npm.cmd run db:verify -- "$backup"
@@ -134,15 +131,7 @@ If you reopened PowerShell, set `$backup` to the saved file path first. Import c
 
 ## 4. Switch the app
 
-For a separate runtime login, run migrations as the schema owner before each release. Grant the runtime role access to application tables and read-only access to migration history. Reapply grants after adding tables.
-
-```sql
-GRANT USAGE ON SCHEMA you TO you_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA you TO you_app;
-REVOKE INSERT, UPDATE, DELETE ON you.schema_migrations FROM you_app;
-```
-
-Put the runtime connection in a private `runtime.env` file with the same format. If the destination already uses a dedicated application role, keep using its config file. Run verification using the final login before making any edits.
+Use the restricted runtime login in a separate private `runtime.env` file in the same format. The app rejects an owner connection. Keep the destination owner file only for migrations. Run verification using the runtime login before editing.
 
 ```powershell
 $env:YOU_DB_CONFIG = Join-Path $HOME '.you-tracker\runtime.env'
@@ -151,7 +140,7 @@ if ($LASTEXITCODE -ne 0) { throw "Check the runtime connection and grants" }
 npm.cmd run dev
 ```
 
-Use `destination.env` in that command if it is also the runtime file. The variable applies to this PowerShell session. **Set it in each new session before starting the app** or set the per-user variable once after successful testing.
+The variable applies to this PowerShell session. **Set it in each new session before starting the app** or set the per-user variable once after successful testing.
 
 ```powershell
 [Environment]::SetEnvironmentVariable('YOU_DB_CONFIG', $env:YOU_DB_CONFIG, 'User')

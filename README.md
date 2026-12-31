@@ -14,7 +14,7 @@ npm.cmd run dev
 
 Open [YOU](http://127.0.0.1:5173/). For future sessions, use `npm.cmd run dev`. It starts your native PostgreSQL cluster if needed. Your data lives under `%LOCALAPPDATA%\YOU-Tracker\pgdata-18`. Stopping Vite leaves the database running. Use `npm.cmd run db:stop` for a clean database shutdown.
 
-Run `npm.cmd test` for the automated checks. Both dev and preview include the Node API.
+Run `npm.cmd run ci` for the full checks. See [safe changes and deployment](CI_CD.md) before merging. Both dev and preview include the Node API.
 
 ## Install YOU or host it privately
 
@@ -62,7 +62,7 @@ Use the sun or moon button in the navigation, or choose a preview under **Settin
 
 ## Storage
 
-The app stores a single tracker across 21 relational PostgreSQL tables. Each ordinary save sends only changed records. All browsers using the same backend share that tracker. Before upgrading an existing database, follow the [migration and backup steps](DATABASE_MIGRATION.md#moving-from-the-original-tracker). Startup upgrades the latest database revision automatically and ignores old browser profiles. Scheduled letters are hidden in the interface until delivery. Database records and backups include their text.
+The app stores a single tracker across 22 relational PostgreSQL tables. Each ordinary save sends only changed records. All browsers using the same backend share that tracker. Before upgrading an existing database, follow the [migration and backup steps](DATABASE_MIGRATION.md#moving-from-the-original-tracker). Run `npm.cmd run db:up` once to provision the restricted local login and apply migrations. Subsequent upgrades use `npm.cmd run db:migrate`. App startup verifies the schema without changing it. Scheduled letters are hidden in the interface until delivery. Database records and backups include their text.
 
 Use `npm.cmd run db:export` for a complete backup and keep an encrypted copy off this device. See [Database migration and recovery](DATABASE_MIGRATION.md) for setup, verification, recovery, Supabase and self-hosted PostgreSQL instructions.
 
@@ -81,4 +81,3 @@ The built-in ImageGen tool adapted the original night illustration for the [ligh
 The [observatory illustration](public/observatory.png) was created with the built-in ImageGen tool using this prompt.
 
 > Use case: illustration-story. Create an ultra-wide 3:1 aspect ratio full bleed panoramic illustrated landscape for a luxury astronomy app. No text or UI. A quiet mountain-top observatory under a star-filled midnight sky, cinematic and exquisite. A single iconic astronomical observatory on a dark indigo rocky outcrop at x=81% (very far right), crisp detailed silver lavender domed building with a short telescope sticking out pointing upper left and two tiny warmly glowing windows, rim-lit in peach, surrounded by a few silhouettes of conifers. Its dome apex at y=40%, its base at y=70%. A small glowing pale gold crescent moon suspended above the distant ranges at x=61%, y=36%. Fine powdery stars and a few striking 4-point twinkle stars in a gorgeous Milky Way nebula band streaming diagonally up from the horizon toward the upper right, with a single delicate shooting star. Very dark inky indigo sky on the left gradually brightening to rich ultramarine, periwinkle and violet with a luminous narrow band of dusty pink and apricot twilight low on the right horizon. Layers of distant jagged indigo mountains and pine forest in the bottom quarter only. Left 40% is empty dark blue night sky with sparse tiny stars for future type, no focal points on the left. Premium hand-painted landscape illustration with stylized graphic shapes, subtle atmospheric grain and delicate light, reminiscent of a beautiful vintage astronomy travel poster with modern digital gouache detail. Important elements are in the middle 55% of the height so top & bottom may be cropped. No people, no typography, no borders, no graphic overlay, no lettering, no labels or logos.
-

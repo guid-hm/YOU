@@ -1,0 +1,52 @@
+name: Tracker CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Tracker safety checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: temporary_ci_owner
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      YOU_TEST_ADMIN_URL: postgresql://postgres:temporary_ci_owner@127.0.0.1:5432/postgres
+      YOU_TEST_RUNTIME_PASSWORD: temporary_ci_app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Block edits, deletions and renames of earlier migrations
+        run: |
+          git diff --exit-code --no-renames --diff-filter=MDT "$MIGRATION_BASE" HEAD -- server/migrations/
+          node scripts/check-migrations.js
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+      - name: Create a restricted test login in the disposable database service
+        run: |
+          psql "$YOU_TEST_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE you_ci_app LOGIN PASSWORD 'temporary_ci_app'"
+      - name: Test migrations, app, production build and restore
+        run: npm run ci

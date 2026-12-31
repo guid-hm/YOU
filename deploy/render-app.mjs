@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
-import { migrate } from '../server/migrate.js'
+import { verifySchema } from '../server/migrate.js'
 import { trustedHost } from '../server/api.js'
-import { connection, poolFor } from '../server/config.js'
+import { connectRender, renderConnection } from './render-database.mjs'
 import { productionServer, productionSettings } from '../server/production.js'
 
 const { site, port } = productionSettings(process.env)
@@ -17,22 +17,9 @@ if (
   env.YOU_DB_CONFIG
 )
   throw Error('Expected the configured Render worker and private site')
-const config = connection()
-const url = new URL(config.connectionString)
-if (
-  url.hostname !== env.YOU_RENDER_DB_HOST ||
-  !/^dpg-[a-z0-9-]+$/.test(url.hostname) ||
-  (url.port && url.port !== '5432') ||
-  !url.username ||
-  !url.password ||
-  url.pathname.length < 2
-)
-  throw Error('Expected the exact internal Render database hostname and credentials')
-const pool = poolFor({ ...config, ssl: { rejectUnauthorized: false } })
-const { rows } = await pool.query('SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()')
-if (rows[0]?.ssl !== true) throw Error('Database TLS check failed')
+const pool = await connectRender(renderConnection(env.YOU_DATABASE_URL))
 const checkOnly = env.YOU_PREFLIGHT === '1'
-if (!checkOnly) await migrate(pool)
+if (!checkOnly) await verifySchema(pool, { restricted: true })
 const server = checkOnly
   ? createServer((req, res) => {
       res.setHeader('Cache-Control', 'no-store')

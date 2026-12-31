@@ -1,20 +1,67 @@
-import { readFileSync, readdirSync } from 'node:fs'
-import { createHash } from 'node:crypto'
 import { transaction, restoreRows } from './store.js'
+import { catalog, checkHistory } from './migration-files.js'
 
-const dir = new URL('./migrations/', import.meta.url)
-export const migrations = readdirSync(dir)
-  .filter((name) => /^\d{3}_[a-z_]+\.sql$/.test(name))
-  .sort()
+const files = catalog()
+export const migrations = files.map((file) => file.name)
 
-// Published files are immutable. Never run a partial upgrade or downgrade.
-export function migrate(pool) {
+async function history(c) {
+  const {
+    rows: [{ installed }],
+  } = await c.query("SELECT to_regclass('you.schema_migrations') AS installed")
+  if (!installed) return null
+  const { rows } = await c.query('SELECT name,checksum FROM you.schema_migrations ORDER BY name')
+  return rows
+}
+
+// Normal application starts verify history in a read-only transaction.
+export function verifySchema(pool, { restricted = false } = {}) {
+  return transaction(
+    pool,
+    async (c) => {
+      const pending = checkHistory((await history(c)) ?? [], files)
+      if (pending.length)
+        throw Error(
+          'Pending migration ' + pending[0].name + '. Run npm run db:migrate before starting YOU.',
+        )
+      await checkDefaults(c)
+      if (restricted) await checkRuntimeRole(c)
+    },
+    true,
+  )
+}
+async function checkDefaults(c) {
+  const {
+    rows: [state],
+  } = await c.query(`SELECT
+      (SELECT count(*) FROM you.settings WHERE singleton)=1 AS settings,
+      (SELECT array_agg(question ORDER BY question) FROM you.review_questions) AS questions`)
+  if (!state.settings || state.questions?.join(',') !== '0,1,2,3,4,5')
+    throw Error('Database defaults are incomplete. Check migrations or restore a verified backup.')
+}
+
+async function checkRuntimeRole(c) {
+  const {
+    rows: [row],
+  } = await c.query(`SELECT
+      rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
+      OR has_schema_privilege('you','CREATE')
+      OR has_table_privilege('you.schema_migrations','INSERT, UPDATE, DELETE, TRUNCATE')
+      OR has_table_privilege('you.review_questions','INSERT, UPDATE, DELETE, TRUNCATE')
+      OR EXISTS(SELECT 1 FROM pg_class WHERE relnamespace='you'::regnamespace
+          AND (pg_has_role(relowner,'MEMBER') OR (relkind='r' AND has_table_privilege(oid,'TRUNCATE'))))
+      AS unsafe FROM pg_roles WHERE rolname=current_user`)
+  if (row?.unsafe !== false) throw Error('The app needs a separate restricted runtime login.')
+}
+
+// The ledger is the only schema bootstrap. All application DDL and seeds live in SQL files.
+export function migrate(pool, { runtimeRole = '' } = {}) {
   return transaction(pool, async (c) => {
+    await c.query("SET LOCAL lock_timeout='8s'")
     await c.query('SELECT pg_advisory_xact_lock(821351,1)')
-    const {
-      rows: [existing],
-    } = await c.query("SELECT to_regclass('you.schema_migrations') AS installed")
-    if (!existing.installed) {
+    const rows = await history(c)
+    const pending = checkHistory(rows ?? [], files)
+    if (!pending.length) return []
+    if (!rows) {
       const {
         rows: [schema],
       } = await c.query("SELECT to_regnamespace('you') AS present")
@@ -24,20 +71,14 @@ export function migrate(pool) {
         name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz DEFAULT now() NOT NULL)`)
     }
     await c.query('SET LOCAL search_path=you,pg_catalog')
-    const { rows } = await c.query('SELECT name,checksum FROM schema_migrations ORDER BY name')
-    if (rows.length > migrations.length) throw Error('Database is newer than this release')
-    for (const [i, name] of migrations.entries()) {
-      const sql = readFileSync(new URL(name, dir), 'utf8').replaceAll('\r\n', '\n')
-      const hash = createHash('sha256').update(sql).digest('hex')
-      if (rows[i]) {
-        if (rows[i].name !== name || rows[i].checksum !== hash)
-          throw Error('Applied migration changed: ' + name)
-        continue
-      }
+    await c.query("SELECT set_config('you.runtime_role',$1,true)", [runtimeRole])
+    for (const { name, sql, hash } of pending) {
       await c.query(sql)
       if (name === '001_relational.sql') await adoptPreviousTracker(c)
-      await c.query('INSERT INTO schema_migrations(name,checksum) VALUES($1,$2)', [name, hash])
+      await c.query('INSERT INTO you.schema_migrations(name,checksum) VALUES($1,$2)', [name, hash])
     }
+    await checkDefaults(c)
+    return pending.map((file) => file.name)
   })
 }
 

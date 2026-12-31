@@ -1,0 +1,4 @@
+server/migrations/*.sql text eol=lf
+server/migrations.lock text eol=lf
+deploy/*.sh text eol=lf
+.github/workflows/*.yml text eol=lf

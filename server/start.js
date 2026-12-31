@@ -1,6 +1,6 @@
 import { productionServer, productionSettings } from './production.js'
 import { poolFor } from './config.js'
-import { migrate } from './migrate.js'
+import { verifySchema } from './migrate.js'
 
 const settings = productionSettings(process.env)
 if (process.argv.includes('--tailscale') && !settings.site) {
@@ -17,7 +17,7 @@ if (
 }
 const init = poolFor()
 try {
-  await migrate(init)
+  await verifySchema(init, { restricted: true })
 } finally {
   await init.end()
 }

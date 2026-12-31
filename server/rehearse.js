@@ -9,6 +9,7 @@ import { trackerApi } from './api.js'
 import { poolFor } from './config.js'
 import { localAdmin, nativeTestUrl } from './native.js'
 import { migrate } from './migrate.js'
+import { fresh, upgradeFromFirst } from './upgrade-fixture.js'
 import { current, saveChanges } from './store.js'
 import { exportRows, importRows, verifyBackup } from './backup.js'
 import { changesFor } from '../src/changes.js'
@@ -40,21 +41,40 @@ if (
 const admin = local ? new pg.Client({ connectionString: local.href }) : await localAdmin()
 if (local) await admin.connect()
 
-async function temporary(work) {
+async function temporary(work, privileged = false) {
   const name = 'you_rehearsal_' + randomBytes(16).toString('hex')
   const connectionString = local ? new URL('/' + name, local).href : nativeTestUrl(name)
-  await admin.query('CREATE DATABASE ' + name + (local ? '' : ' OWNER you_app'))
-  const pool = poolFor({ connectionString })
+  await admin.query('CREATE DATABASE ' + name + (local || privileged ? '' : ' OWNER you_app'))
+  const pool = poolFor(
+    privileged
+      ? {
+          host: admin.host,
+          port: admin.port,
+          user: admin.user,
+          password: admin.password,
+          database: name,
+        }
+      : { connectionString },
+  )
+  let app
   try {
-    return await work(pool)
+    if (!privileged) return await work(pool)
+    const runtime = new URL(connectionString)
+    if (local) {
+      runtime.username = 'you_ci_app'
+      runtime.password = process.env.YOU_TEST_RUNTIME_PASSWORD || ''
+    }
+    app = poolFor({ connectionString: runtime.href })
+    await fresh(pool, app, runtime.username)
+    return await work(app)
   } finally {
+    await app?.end()
     await pool.end()
     await admin.query('DROP DATABASE ' + name)
   }
 }
 
 async function exercise(pool) {
-  await Promise.all([migrate(pool), migrate(pool)])
   assert.deepEqual(await current(pool), { revision: 0 })
   const columns = await pool.query(
     "SELECT * FROM information_schema.columns WHERE table_schema='you' AND data_type IN ('json','jsonb','ARRAY')",
@@ -94,6 +114,7 @@ async function exercise(pool) {
     assert.equal(res.status, 200, await res.clone().text())
     assert.equal((await res.json()).revision, ++revision)
     const state = await (await request()).json()
+    assert.equal(state.questions.length, 6)
     assert.equal(state.revision, revision)
     db = upgradeReviews(state.tracker)
     return changes
@@ -229,10 +250,13 @@ async function previous(pool) {
 
 try {
   const file = process.argv[2]
-  const backup = file ? JSON.parse(readFileSync(file, 'utf8')) : await temporary(exercise)
-  if (!file) await temporary(previous)
+  const backup = file ? JSON.parse(readFileSync(file, 'utf8')) : await temporary(exercise, true)
+  if (!file) {
+    await temporary(upgradeFromFirst)
+    await temporary(previous)
+  }
   await temporary(async (pool) => {
-    await migrate(pool)
+    if (file) await migrate(pool)
     if (!file) {
       const broken = structuredClone(backup)
       broken.rows.entries[0].field_id = randomUUID()
@@ -243,7 +267,7 @@ try {
     await assert.rejects(importRows(pool, backup), /must be empty/)
     await verifyBackup(pool, backup)
     assert.ok((await current(pool)).tracker)
-  })
+  }, !file)
   console.log(
     file
       ? 'Backup rehearsal passed.'

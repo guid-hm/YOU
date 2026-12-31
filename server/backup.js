@@ -36,7 +36,7 @@ async function snapshot(c) {
   if (schema?.name !== version) throw Error('Use the release matching the installed database schema.')
   const { rows: actual } =
     await c.query(`SELECT relname FROM pg_class WHERE relnamespace='you'::regnamespace
-    AND relkind IN ('r','p') AND relname <> 'schema_migrations' AND NOT relispartition`)
+    AND relkind IN ('r','p') AND relname NOT IN ('schema_migrations','review_questions') AND NOT relispartition`)
   if (!isDeepStrictEqual(actual.map((r) => r.relname).sort(), [...tables].sort()))
     throw Error('Database tables differ from the backup table list.')
   const result = await c.query(tables.map((name) => 'SELECT * FROM ' + name + ' t ORDER BY t').join(';'))

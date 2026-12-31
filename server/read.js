@@ -4,6 +4,7 @@ import { reviewScope } from '../src/model.js'
 // without a reference from a completed review stay in PostgreSQL.
 const select = {
   settings: 'SELECT * FROM settings',
+  questions: 'SELECT question,prompt FROM review_questions ORDER BY question',
   changes: 'SELECT effective_on AS day,weekday FROM review_schedule ORDER BY effective_on',
   categories:
     'SELECT c.id,s.name,s.color FROM categories c JOIN category_styles s ON c.style_id=s.id ORDER BY c.position',
@@ -147,5 +148,11 @@ export async function readTracker(client) {
         : { stage: d.stage, answers: {}, ...(d.stage === 'checkin' && { values: {} }) }
   for (const x of rows.inputs) db.drafts[id(x)].values[x.field_id] = x.input_boolean ?? x.input_text
   for (const a of rows.draftAnswers) db.drafts[id(a)].answers[a.question] = a.answer
-  return { revision: s.revision, theme: s.theme, saved_at: s.saved_at, tracker: db }
+  return {
+    revision: s.revision,
+    theme: s.theme,
+    questions: rows.questions,
+    saved_at: s.saved_at,
+    tracker: db,
+  }
 }

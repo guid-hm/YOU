@@ -30,9 +30,9 @@ export function saveTracker(db, theme, revision, before, restore = false) {
     ...(restore ? { restore: JSON.parse(serializeTracker(db)) } : { changes: changesFor(before, db) }),
   })
 }
-export function unpack({ tracker, revision, theme }) {
+export function unpack({ tracker, revision, theme, questions }) {
   if (!Number.isInteger(revision) || revision <= 0 || !tracker) throw Error('Invalid tracker')
-  return { db: upgradeReviews(tracker), theme, revision }
+  return { db: upgradeReviews(tracker), theme, revision, questions }
 }
 
 export async function loadTracker() {

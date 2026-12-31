@@ -294,7 +294,20 @@ function App({ initial }) {
     )
   }
   return (
-    <Context.Provider value={{ db, today, save, navigate, notify, theme, chooseTheme, dirty, guard }}>
+    <Context.Provider
+      value={{
+        db,
+        today,
+        save,
+        navigate,
+        notify,
+        theme,
+        chooseTheme,
+        dirty,
+        guard,
+        questions: initial.questions,
+      }}
+    >
       <div inert={saving} style={{ display: 'contents' }}>
         <div className="mobile-bar">
           {brand}

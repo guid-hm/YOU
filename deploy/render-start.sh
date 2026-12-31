@@ -1,5 +1,6 @@
 set -euo pipefail
 [[ "${RENDER:-}" == true && "${RENDER_SERVICE_TYPE:-}" == worker ]] || exit 1
+unset YOU_MIGRATION_URL
 umask 077
 state=/var/data/tailscale
 sock=/tmp/you-tailscaled.sock

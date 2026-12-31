@@ -108,19 +108,21 @@ Start with a new database. The following commands are for first setup only. Use 
 
 ```bash
 sudo -u postgres createuser --pwprompt you_app
+sudo -u postgres createuser --pwprompt you_runtime
 sudo -u postgres createdb --owner=you_app you_tracker
 sudo -u postgres psql -c 'SHOW listen_addresses;'
 sudo touch /etc/you-tracker/{database,serve}.env
+(umask 077 && touch "$HOME/you-owner.env")
 sudo chown root:you-tracker /etc/you-tracker/database.env
 sudo chmod 0640 /etc/you-tracker/database.env
 sudo chmod 0600 /etc/you-tracker/serve.env
 sudoedit /etc/you-tracker/database.env
 ```
 
-Use this single line in `database.env`. Replace the placeholder with the URL-encoded password. A random 64-character hexadecimal password needs no encoding. Avoid query parameters and keep credentials out of your shell history.
+Use the restricted login in `database.env`. Also configure `$HOME/you-owner.env` as your deployment user with the same format and the `you_app` login and its own password. For an upgrade from the owner-only installation, move the previous credentials into this private file and provision the restricted login before migrating. Replace the placeholder with the URL-encoded password. A random 64-character hexadecimal password needs no encoding. Avoid query parameters and keep credentials out of your shell history.
 
 ```dotenv
-YOU_DATABASE_URL=postgresql://you_app:ENCODED_PASSWORD@127.0.0.1:5432/you_tracker
+YOU_DATABASE_URL=postgresql://you_runtime:ENCODED_PASSWORD@127.0.0.1:5432/you_tracker
 ```
 
 Run `sudoedit /etc/you-tracker/serve.env`. Replace both examples. Use lowercase HTTPS with the exact full server name, no trailing dot, slash, path or port. The service refuses to start without both values.
@@ -163,12 +165,13 @@ tracker_db() {
     /usr/bin/node /opt/you-tracker/server/transfer.js "$@"
 }
 
-tracker_db import /var/lib/you-tracker/initial.you-backup &&
+env YOU_DB_CONFIG="$HOME/you-owner.env" YOU_RUNTIME_ROLE=you_runtime /usr/bin/node /opt/you-tracker/server/transfer.js migrate &&
+  tracker_db import /var/lib/you-tracker/initial.you-backup &&
   tracker_db verify /var/lib/you-tracker/initial.you-backup &&
   tracker_db status
 ```
 
-Import creates the necessary schema and refuses a populated destination. Check for successful verification and compare the revision and counts with the Windows status. If they differ, stop here and check the connection. Do not initialize an empty tracker over missing progress. After successful verification, remove the temporary transfer copy from your SSH home directory and protect your original backup.
+Migrations prepare the schema. Import requires an empty tracker. Check for successful verification and compare the revision and counts with the Windows status. If they differ, stop here and check the connection. Do not initialize an empty tracker over missing progress. After successful verification, remove the temporary transfer copy from your SSH home directory and protect your original backup.
 
 ## 6. Start YOU and enable nightly backups
 
@@ -212,6 +215,7 @@ Before upgrades, save your work, close all tracker windows, run `sudo systemctl 
 ```bash
 previous=$(readlink -f /opt/you-tracker)
 echo "Previous release $previous"
+env YOU_DB_CONFIG="$HOME/you-owner.env" YOU_RUNTIME_ROLE=you_runtime /usr/bin/node "$release/server/transfer.js" migrate || exit 1
 sudo ln -sfnT "$release" /opt/you-tracker
 sudo systemctl restart you-tracker
 sudo systemctl status you-tracker --no-pager

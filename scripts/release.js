@@ -18,6 +18,8 @@ const files = [
   'server/read.js',
   'server/write.js',
   'server/migrate.js',
+  'server/migration-files.js',
+  'server/migrations.lock',
   'server/native.js',
   'server/backup.js',
   ...migrations.map((name) => 'server/migrations/' + name),
