@@ -1,0 +1,38 @@
+{
+  "name": "you-accountability",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "db:up": "node server/local.js setup",
+    "db:stop": "node server/local.js stop",
+    "predev": "node server/local.js ensure",
+    "prepreview": "node server/local.js ensure",
+    "db:export": "node server/transfer.js export",
+    "db:import": "node server/transfer.js import",
+    "db:verify": "node server/transfer.js verify",
+    "db:rehearse": "node server/rehearse.js",
+    "db:status": "node server/transfer.js status",
+    "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
+    "build": "vite build && node scripts/build-worker.js",
+    "release": "npm test && npm run build && npm run test:production && node scripts/release.js",
+    "start": "node server/start.js",
+    "test:production": "node --test scripts/verify-production.js",
+    "preview": "vite preview",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.2.0",
+    "@fontsource-variable/space-grotesk": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "lucide-react": "^0.562.0",
+    "pg": "^8.23.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.1.1",
+    "prettier": "^3.10.3",
+    "vite": "^7.3.0"
+  }
+}

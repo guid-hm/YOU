@@ -1,0 +1,19 @@
+[Unit]
+Description=Verified YOU database export
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=you-tracker
+Group=you-tracker
+WorkingDirectory=/opt/you-tracker
+Environment=YOU_DB_CONFIG=/etc/you-tracker/database.env
+Environment=YOU_BACKUP_DIR=/var/lib/you-tracker/backups
+StateDirectory=you-tracker
+StateDirectoryMode=0700
+ExecStart=/usr/bin/node server/transfer.js export
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict

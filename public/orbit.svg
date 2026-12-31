@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <defs>
+    <linearGradient id="planet" x1="0" y1="0" x2=".6" y2="1">
+      <stop stop-color="#f5e6ff"/><stop offset=".5" stop-color="#c7b5ff"/><stop offset="1" stop-color="#9382f8"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(-31 24 25)">
+    <ellipse cx="24" cy="25" rx="24" ry="6.5" stroke="#d9caff" stroke-width="2.5"/>
+    <circle cx="24" cy="25" r="15.4" fill="url(#planet)"/>
+    <path d="M7 28.7Q24 35 41 28.7" stroke="#13162f" stroke-width="6"/>
+    <path d="M0 25a24 6.5 0 0 0 48 0" stroke="#f0eaff" stroke-width="2.5"/>
+  </g>
+  <path fill="#ffe1a8" d="M8 3Q8.6 9 14 10Q8.6 11 8 17Q7.4 11 2 10Q7.4 9 8 3Z"/>
+  <circle cx="41" cy="34" r="1.8" fill="#ffe1a8"/>
+</svg>

@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "YOU – Yearly Goal Tracker",
+  "short_name": "YOU",
+  "description": "Track annual goals, check in each day, and reflect on your progress.",
+  "start_url": "/#/today",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0a1016",
+  "theme_color": "#0a1016",
+  "categories": ["productivity", "lifestyle"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Daily check-in", "url": "/#/today" },
+    { "name": "Goals", "url": "/#/goals" },
+    { "name": "Reviews", "url": "/#/reviews" }
+  ]
+}

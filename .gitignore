@@ -1,0 +1,12 @@
+node_modules/
+dist/
+release/
+.npm-cache/
+*.log
+.env*
+*.dump
+*.you-backup
+YOU-*.json
+*.env
+*.pem
+

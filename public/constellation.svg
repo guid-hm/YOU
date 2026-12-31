@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="232" height="172" viewBox="0 0 232 172">
+  <defs>
+    <radialGradient id="glow">
+      <stop stop-color="#afb4ff" stop-opacity=".8"/><stop offset=".24" stop-color="#8688ff" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#8986fe" stop-opacity="0"/>
+    </radialGradient>
+    <g id="star">
+      <circle r="12" fill="url(#glow)"/>
+      <circle r="1.7" fill="#f9f3ff"/>
+    </g>
+    <g id="spark">
+      <use href="#star"/>
+      <path d="M0 -8Q.6 -.8 6 0Q.6 .8 0 8Q-.6 .8 -6 0Q-.6 -.8 0 -8Z" fill="#e2dfff"/>
+    </g>
+  </defs>
+  <path d="M32 131L61 98L98 91L133 80L172 85L204 52L141 37L133 80" stroke="#989deb" stroke-opacity=".56" stroke-width=".95" fill="none"/>
+  <use href="#spark" x="32" y="131"/>
+  <use href="#star" x="61" y="98"/>
+  <use href="#star" x="98" y="91"/>
+  <use href="#spark" x="133" y="80"/>
+  <use href="#star" x="172" y="85"/>
+  <use href="#spark" x="204" y="52"/>
+  <use href="#star" x="141" y="37"/>
+  <g fill="#c5bffe" opacity=".7">
+    <circle cx="75" cy="42" r=".8"/><circle cx="83" cy="122" r="1.1"/>
+    <circle cx="157" cy="142" r=".9"/><circle cx="116" cy="109" r=".7"/>
+    <circle cx="22" cy="74" r="1"/><circle cx="187" cy="106" r=".8"/>
+    <circle cx="38" cy="90" r=".7"/><circle cx="84" cy="25" r=".85"/>
+    <circle cx="209" cy="116" r=".6"/><circle cx="116" cy="50" r=".6"/>
+    <path d="M52 45q0 4 4 4-4 0-4 4 0-4-4-4 4 0 4-4Z"/>
+    <path d="M135 116q0 5 4 5-4 0-4 5 0-5-4-5 4 0 4-5Z"/>
+  </g>
+</svg>

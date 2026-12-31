@@ -1,0 +1,24 @@
+[Unit]
+Description=YOU private goal tracker
+After=network-online.target postgresql.service tailscaled.service
+Wants=network-online.target postgresql.service tailscaled.service
+
+[Service]
+Type=simple
+User=you-tracker
+Group=you-tracker
+WorkingDirectory=/opt/you-tracker
+Environment=NODE_ENV=production
+Environment=YOU_DB_CONFIG=/etc/you-tracker/database.env
+EnvironmentFile=/etc/you-tracker/serve.env
+ExecStart=/usr/bin/node server/start.js --tailscale
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
