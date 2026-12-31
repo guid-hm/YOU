@@ -439,7 +439,7 @@ function configuration(g) {
   const { id, name, icon, color, category, main, subs, fields } = g
   return structuredClone({ id, name, icon, color, category, main, subs, fields })
 }
-// Identical configurations across many weeks share one copy in browser storage.
+// Responses and portable exports share one copy of repeated review configurations.
 export function serializeTracker(db) {
   const versions = []
   const seen = new Map()

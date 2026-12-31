@@ -95,7 +95,7 @@ Use [Render environment settings](https://render.com/docs/configure-environment-
 
 ## 5. Transfer the current tracker once
 
-The Windows tracker currently includes four personal goals alongside example data. This migration copies the entire database unchanged, including retained revisions, drafts, letters and the original browser import. Removing examples is a separate decision. Keep the old Windows database and an encrypted backup. Do not commit the backup or upload it to GitHub.
+If the existing Render database already holds your tracker, skip the transfer. Back up the database, stop the old worker and follow the [upgrade steps](DATABASE_MIGRATION.md#moving-from-the-original-tracker). With `YOU_PREFLIGHT=0`, the new worker applies the relational migrations before serving requests. For a fresh database, the steps below transfer the relational tables from Windows. Use the same release at both ends. Keep the old Windows database and an encrypted backup. Do not commit the backup or upload it to GitHub.
 
 ### Export on Windows
 

@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { migrate } from '../server/migrate.js'
 import { trustedHost } from '../server/api.js'
 import { connection, poolFor } from '../server/config.js'
 import { productionServer, productionSettings } from '../server/production.js'
@@ -31,12 +32,7 @@ const pool = poolFor({ ...config, ssl: { rejectUnauthorized: false } })
 const { rows } = await pool.query('SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()')
 if (rows[0]?.ssl !== true) throw Error('Database TLS check failed')
 const checkOnly = env.YOU_PREFLIGHT === '1'
-if (!checkOnly) {
-  const result = await pool.query(
-    'SELECT revision FROM you_data.revisions ORDER BY revision DESC LIMIT 1',
-  )
-  if (!result.rowCount) throw Error('Import and verify your tracker first')
-}
+if (!checkOnly) await migrate(pool)
 const server = checkOnly
   ? createServer((req, res) => {
       res.setHeader('Cache-Control', 'no-store')

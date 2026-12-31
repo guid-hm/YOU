@@ -413,6 +413,8 @@ export function Preferences() {
                   await save(
                     restore || withoutSamples(db),
                     restore ? 'Backup restored' : 'Sample data removed',
+                    theme,
+                    !!restore,
                   )
                 )
                   navigate('today')

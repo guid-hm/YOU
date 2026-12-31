@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { trustedRequest } from './api.js'
-import { validSnapshot, verifyRow } from './store.js'
+import { changesFor } from '../src/changes.js'
 import { exampleData, serializeTracker } from '../src/model.js'
 import { loadTracker } from '../src/storage.js'
 
@@ -19,14 +19,18 @@ test('only requests from a local tracker page are accepted', () => {
   assert.ok(!trustedRequest({ ...req, headers: { host } }))
   assert.ok(!trustedRequest({ ...req, socket: { remoteAddress: '192.0.2.1' } }))
 })
-test('reject incomplete snapshots and catch mismatches even inside a saved letter', () => {
-  assert.ok(validSnapshot(data))
-  assert.ok(!validSnapshot({ ...data, tracker: { ...tracker, reviews: null } }))
-  assert.ok(!validSnapshot({ ...data, theme: 'missing' }))
-  const copy = structuredClone(data)
-  verifyRow(copy, data)
-  copy.tracker.letters[0].read = true
-  assert.throws(() => verifyRow(copy, data))
+test('only changed field/date pairs travel with a daily edit', () => {
+  const next = {
+    ...tracker,
+    entries: { ...tracker.entries, field: { '2026-06-08': false, '2026-06-09': 0 } },
+  }
+  assert.deepEqual(changesFor(tracker, next), {
+    entries: [
+      ['field', '2026-06-08', false],
+      ['field', '2026-06-09', 0],
+    ],
+  })
+  assert.deepEqual(changesFor(next, next), {})
 })
 test('populated PostgreSQL loads without reading any browser storage', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(data))
@@ -40,31 +44,31 @@ test('a database outage never starts a sample tracker or submits browser data', 
   await assert.rejects(loadTracker(), { status: 503 })
   assert.equal(fetch.mock.callCount(), 1)
 })
-test('only the original address can seed an empty database and the old tracker is preserved', async (t) => {
-  let saved = { revision: 0 }
-  const raw = JSON.stringify(tracker)
-  const map = new Map([
-    ['you-yearly-v1', raw],
-    ['you-theme', 'light'],
-  ])
-  globalThis.localStorage = { getItem: (k) => map.get(k), setItem: (k, v) => map.set(k, v) }
-  globalThis.location = { origin: 'http://localhost:5173' }
-  t.after(() => {
-    delete globalThis.location
-    delete globalThis.localStorage
-  })
-  const fetch = t.mock.method(globalThis, 'fetch', async (path, options) => {
-    if (path === '/api/tracker/legacy') {
-      saved = { ...JSON.parse(options.body), revision: 1 }
-      return Response.json({ id: 'archived' })
-    }
-    return Response.json(saved)
-  })
+test('empty relational stores never auto-import an unrelated browser', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ revision: 0 }))
   assert.equal(await loadTracker(), null)
   assert.equal(fetch.mock.callCount(), 1)
-  location.origin = 'http://127.0.0.1:5173'
-  assert.equal((await loadTracker()).revision, 1)
-  assert.deepEqual(saved, data)
-  assert.equal(map.get('you-yearly-v1'), raw)
-  assert.equal(map.get('you-postgres-import-v1'), 'archived')
+})
+
+test('a review save leaves version selection to the database', () => {
+  const [id, review] = Object.entries(tracker.reviews)[0]
+  const next = {
+    ...tracker,
+    reviews: { ...tracker.reviews, [id]: { ...review, answers: { 0: 'edited' } } },
+  }
+  const patch = changesFor(tracker, next)
+  assert.deepEqual(Object.keys(patch), ['reviews'])
+  assert.equal(patch.reviews[0][1].scope, undefined)
+  assert.equal(patch.reviews[0][1].answers[0], 'edited')
+})
+test('removing values is explicit and leaves unrelated dates alone', () => {
+  const before = {
+    entries: { one: { '2026-01-01': 0, '2026-01-02': 2 } },
+    lines: { '2026-01-01': { text: 'A' } },
+  }
+  const after = { entries: { one: { '2026-01-02': 2 } }, lines: {} }
+  assert.deepEqual(changesFor(before, after), {
+    entries: [['one', '2026-01-01', null]],
+    lines: [['2026-01-01', null]],
+  })
 })

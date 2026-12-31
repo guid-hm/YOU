@@ -102,21 +102,7 @@ function Startup() {
       )}
       {!error && loaded === null && (
         <>
-          {location.protocol === 'https:' ? (
-            <p>
-              Check that your server is using the intended database. Restore your backup before starting
-              a new tracker.
-            </p>
-          ) : (
-            <p>
-              For existing progress, open{' '}
-              <a className="text-link" href="http://127.0.0.1:5173/">
-                your original tracker
-              </a>{' '}
-              in the browser profile you used before. Check your database connection before starting
-              over.
-            </p>
-          )}
+          <p>Check that this is the intended database before starting a new tracker.</p>
           <div className="actions">
             <button className="primary" onClick={load}>
               Check again
@@ -234,12 +220,12 @@ function App({ initial }) {
   function chooseTheme(next) {
     return save(db, '', next)
   }
-  async function save(next, msg, mode = theme) {
+  async function save(next, msg, mode = theme, restore = false) {
     if (writing.current) return false
     writing.current = true
     setSaving(true)
     try {
-      const result = await saveTracker(next, mode, revision.current)
+      const result = await saveTracker(next, mode, revision.current, db, restore)
       revision.current = result.revision
       setDisconnected(false)
     } catch (error) {

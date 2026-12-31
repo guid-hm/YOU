@@ -3,17 +3,24 @@ import { mkdirSync } from 'node:fs'
 import { shellFiles } from '../server/assets.js'
 
 // Ship only runtime files. Credentials, database backups and dependencies stay out.
+import { migrations } from '../server/migrate.js'
 const files = [
   'package.json',
   'package-lock.json',
   'src/model.js',
+  'src/changes.js',
   'server/api.js',
   'server/assets.js',
   'server/config.js',
   'server/production.js',
   'server/start.js',
   'server/store.js',
-  'server/schema.sql',
+  'server/read.js',
+  'server/write.js',
+  'server/migrate.js',
+  'server/native.js',
+  'server/backup.js',
+  ...migrations.map((name) => 'server/migrations/' + name),
   'server/transfer.js',
   'deploy/you-tracker.service',
   'deploy/you-backup.service',

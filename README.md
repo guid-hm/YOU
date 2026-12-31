@@ -62,7 +62,7 @@ Use the sun or moon button in the navigation, or choose a preview under **Settin
 
 ## Storage
 
-The app reads and saves a single tracker in PostgreSQL. Browser profiles and addresses using the same backend share that tracker. The first import uses the original browser at `127.0.0.1:5173` and leaves the old data untouched. Subsequent loads read the database. Scheduled letters are hidden in the interface until delivery. Database records and backups include their text.
+The app stores a single tracker across 21 relational PostgreSQL tables. Each ordinary save sends only changed records. All browsers using the same backend share that tracker. Before upgrading an existing database, follow the [migration and backup steps](DATABASE_MIGRATION.md#moving-from-the-original-tracker). Startup upgrades the latest database revision automatically and ignores old browser profiles. Scheduled letters are hidden in the interface until delivery. Database records and backups include their text.
 
 Use `npm.cmd run db:export` for a complete backup and keep an encrypted copy off this device. See [Database migration and recovery](DATABASE_MIGRATION.md) for setup, verification, recovery, Supabase and self-hosted PostgreSQL instructions.
 

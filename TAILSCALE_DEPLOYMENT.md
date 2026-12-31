@@ -134,7 +134,7 @@ If you change the backend port, set `YOU_PORT` here and match it in the Serve co
 
 ## 5. Move and verify your actual tracker
 
-Finish saving changes and close the local tracker tabs. Keep Windows PostgreSQL running. In your project PowerShell window, export the **full** database backup, including retained revisions and the original browser import. The file includes journal entries and undelivered letters in plain text. Use a private directory and encrypted storage.
+Finish saving changes and close the local tracker tabs. Keep Windows PostgreSQL running. In your project PowerShell window, export the **full** database backup, including all relational tracker tables and versioned goal definitions. The file includes journal entries and undelivered letters in plain text. Use a private directory and encrypted storage.
 
 ```powershell
 node server/local.js ensure

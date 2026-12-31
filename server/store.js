@@ -1,98 +1,83 @@
-import { createHash } from 'node:crypto'
-import { isDeepStrictEqual } from 'node:util'
-import { readFileSync } from 'node:fs'
-import { upgradeReviews } from '../src/model.js'
+import { types } from 'pg'
+import { upgradeReviews, serializeTracker } from '../src/model.js'
+import { changesFor } from '../src/changes.js'
+import { readTracker } from './read.js'
+import { applyChanges, requireValid } from './write.js'
 
-export const tables = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8')
+// Calendar dates never pass through JS Date or a server time zone.
+types.setTypeParser(types.builtins.DATE, (value) => value)
 
-export function validSnapshot(data) {
-  const map = (obj) => !!obj && typeof obj === 'object' && !Array.isArray(obj)
-  const t = data?.tracker
-  if (
-    !['light', 'dark'].includes(data?.theme) ||
-    !map(t) ||
-    typeof t.name !== 'string' ||
-    !Number.isInteger(t.weekday) ||
-    t.weekday < 0 ||
-    t.weekday > 6 ||
-    !Array.isArray(t.goals) ||
-    !Array.isArray(t.letters) ||
-    ![t.checks, t.entries, t.lines, t.reviews].every(map) ||
-    !t.goals.every(
-      (g) => g?.fields?.length && g.main && Array.isArray(g.subs) && Array.isArray(g.charts),
-    ) ||
-    (t.categories && !Array.isArray(t.categories)) ||
-    (t.drafts && !map(t.drafts))
-  )
-    return false
+export async function transaction(pool, work, readOnly = false) {
+  const c = await pool.connect()
   try {
-    upgradeReviews(t)
-    return true
-  } catch {
-    return false
-  }
-}
-
-export async function transaction(pool, work) {
-  const client = await pool.connect()
-  try {
-    await client.query('BEGIN')
-    const result = await work(client)
-    await client.query('COMMIT')
+    await c.query(readOnly ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN')
+    await c.query('SET LOCAL search_path=pg_catalog,you')
+    const result = await work(c)
+    await c.query('COMMIT')
     return result
   } catch (error) {
-    await client.query('ROLLBACK').catch(() => {})
+    await c.query('ROLLBACK').catch(() => {})
     throw error
   } finally {
-    client.release()
+    c.release()
   }
 }
 
-export async function current(client) {
-  const { rows } = await client.query('SELECT * FROM you_data.revisions ORDER BY revision DESC LIMIT 1')
-  return rows[0] || { revision: 0 }
+export async function current(pool) {
+  const state = await transaction(pool, readTracker, true)
+  if (state.tracker) state.tracker = JSON.parse(serializeTracker(state.tracker))
+  return state
 }
-
-export function verifyRow(row, data) {
-  if (!row || row.theme !== data.theme || !isDeepStrictEqual(row.tracker, data.tracker))
-    throw Error('Database verification failed')
+export async function getRevision(pool) {
+  const { rows } = await pool.query('SELECT revision FROM you.settings WHERE singleton')
+  return rows[0]
 }
-
-// Insert only if the caller edited the current revision. The primary key also
-// prevents two simultaneous writers from committing the same next revision.
-async function append(client, data, expected) {
-  const { rows } = await client.query(
-    `INSERT INTO you_data.revisions(revision,theme,tracker)
-    SELECT $1::integer + 1,$2,$3::jsonb
-    WHERE $1 = COALESCE((SELECT max(revision) FROM you_data.revisions),0)
-    ON CONFLICT DO NOTHING RETURNING *`,
-    [expected, data.theme, JSON.stringify(data.tracker)],
+export async function restoreRows(c, tracker) {
+  requireValid(
+    tracker &&
+      Array.isArray(tracker.goals) &&
+      Array.isArray(tracker.letters) &&
+      tracker.entries &&
+      tracker.reviews &&
+      tracker.lines &&
+      tracker.checks &&
+      tracker.goals.every((g) => g.fields?.length && g.main && g.charts && g.subs),
   )
-  if (!rows.length) return null
-  verifyRow(rows[0], data)
-  await client.query('DELETE FROM you_data.revisions WHERE revision <= $1', [rows[0].revision - 30])
-  return { revision: rows[0].revision, saved_at: rows[0].saved_at }
+  const db = upgradeReviews(tracker)
+  await applyChanges(c, changesFor(null, db), db)
 }
 
-export function saveSnapshot(pool, data) {
-  return transaction(pool, (client) => append(client, data, data.revision))
-}
-
-export function captureLegacy(pool, data, origin) {
-  const raw = JSON.stringify(data.tracker)
-  const id = createHash('sha256')
-    .update(JSON.stringify([origin, data.theme, raw]))
-    .digest('hex')
-  return transaction(pool, async (client) => {
-    await client.query(
-      `INSERT INTO you_data.browser_imports(id,origin,theme,tracker)
-      VALUES($1,$2,$3,$4::jsonb) ON CONFLICT DO NOTHING`,
-      [id, origin, data.theme, raw],
+export async function saveChanges(pool, { revision, theme, changes, restore }) {
+  requireValid(Number.isSafeInteger(revision) && revision >= 0 && ['dark', 'light'].includes(theme))
+  requireValid(restore ? !changes : !!changes)
+  return transaction(pool, async (c) => {
+    // The row lock serializes devices. A concurrent stale write changes nothing.
+    const result = await c.query(
+      `UPDATE settings SET revision=revision+1,saved_at=now(),theme=$2
+      WHERE singleton AND revision=$1 RETURNING revision,saved_at`,
+      [revision, theme],
     )
-    const { rows } = await client.query('SELECT * FROM you_data.browser_imports WHERE id=$1', [id])
-    verifyRow(rows[0], data)
-    // A secondary browser or address must never displace the original tracker.
-    if (origin === 'http://127.0.0.1:5173') await append(client, data, 0)
-    return { id }
+    if (!result.rowCount) return null
+    if (restore) {
+      // Only an explicit Settings restore is allowed to replace the active tracker.
+      for (const table of [
+        'drafts',
+        'reviews',
+        'entries',
+        'goals',
+        'categories',
+        'category_styles',
+        'letters',
+        'daily_checkins',
+        'journal',
+        'review_schedule',
+      ])
+        await c.query('DELETE FROM ' + table)
+      await restoreRows(c, restore)
+    } else {
+      requireValid(revision > 0 || changes.settings)
+      await applyChanges(c, changes)
+    }
+    return result.rows[0]
   })
 }

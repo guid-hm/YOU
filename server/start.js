@@ -1,5 +1,6 @@
 import { productionServer, productionSettings } from './production.js'
-import { connection } from './config.js'
+import { poolFor } from './config.js'
+import { migrate } from './migrate.js'
 
 const settings = productionSettings(process.env)
 if (process.argv.includes('--tailscale') && !settings.site) {
@@ -14,7 +15,12 @@ if (
   const { startNative } = await import('./native.js')
   await startNative()
 }
-connection()
+const init = poolFor()
+try {
+  await migrate(init)
+} finally {
+  await init.end()
+}
 const server = productionServer(settings)
 server.listen(settings.port, '127.0.0.1', () => {
   console.log(

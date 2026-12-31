@@ -5,7 +5,6 @@ import { parseEnv } from 'node:util'
 import { execFileSync, spawnSync } from 'node:child_process'
 import pg from 'pg'
 import { home, localFile as nativeFile } from './config.js'
-import { tables } from './store.js'
 
 const root = process.env.LOCALAPPDATA || home
 const bin = process.env.YOU_PG_BIN || join(root, 'Programs', 'YOU-PostgreSQL', '18', 'bin')
@@ -127,11 +126,7 @@ export async function startNative({ setup = false } = {}) {
   }
   const app = await connect({ user: 'you_app', password: uri.password, database: 'you_tracker' })
   try {
-    if (setup) {
-      await app.query('CREATE SCHEMA IF NOT EXISTS you_data AUTHORIZATION you_app')
-      await app.query(tables)
-    }
-    await app.query('SELECT revision FROM you_data.revisions LIMIT 1')
+    await app.query('SELECT 1')
     console.log('Native PostgreSQL is ready at 127.0.0.1:5432.')
   } finally {
     await app.end()
