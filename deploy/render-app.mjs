@@ -2,7 +2,6 @@ import { createServer } from 'node:http'
 import { trustedHost } from '../server/api.js'
 import { connection, poolFor } from '../server/config.js'
 import { productionServer, productionSettings } from '../server/production.js'
-import { migrate } from './once.mjs'
 
 const { site, port } = productionSettings(process.env)
 const env = process.env
@@ -42,12 +41,11 @@ const server = checkOnly
   ? createServer((req, res) => {
       res.setHeader('Cache-Control', 'no-store')
       if (!trustedHost(req, site)) return res.writeHead(403).end('Access denied')
-      if (req.url === '/preflight-transfer') return migrate(req, res, site, pool)
       res
         .writeHead(200, { 'Content-Type': 'text/plain' })
         .end('Private access and database TLS verified')
     })
   : productionServer({ site, open: () => pool })
-if (checkOnly) server.on('close', () => pool.end())
+if (checkOnly) await pool.end()
 server.listen(3000, '127.0.0.1', () => console.log('YOU listening privately'))
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => server.close())
