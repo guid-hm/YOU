@@ -24,21 +24,45 @@ If you are recovering data, import and verify the backup before launching the ap
 | Local database | `you_tracker` at `127.0.0.1:5432` |
 | Persistent data directory | `%LOCALAPPDATA%\YOU-Tracker\pgdata-18` |
 | Native startup log | `$HOME\.you-tracker\postgres-18.log` |
-| Generated local credentials | `$HOME\.you-tracker\native.env` |
+| Generated local credentials | `$HOME\.you-tracker\native.env` for setup and migrations, `$HOME\.you-tracker\native-runtime.env` for the app |
 | Full backups by default | `$HOME\.you-tracker\backups` |
-| Schema and database operations | [server/schema.sql](server/schema.sql) and [server/store.js](server/store.js) |
+| Schema and database operations | [migration directory](server/migrations) and [server/store.js](server/store.js) |
 | Connection selection and TLS | [server/config.js](server/config.js) |
 
-Keep the credentials file private and outside the project. The setup command uses the cluster's PostgreSQL administrator to provision the database. The app connects as `you_app`. Keep the data directory and credentials together when retiring a computer. Export a verified full backup before reinstalling or changing major versions. The former Docker container is stopped and its restart policy is disabled. Its volume `you-tracker-pg17` and old `local.env` are left intact as a fallback. They do not receive subsequent edits.
+Keep the credentials file private and outside the project. The setup command uses the cluster's PostgreSQL administrator to provision the database. The migration owner is `you_app`. The app connects as `you_runtime`. Keep the data directory and credentials together when retiring a computer. Export a verified full backup before reinstalling or changing major versions. The former Docker container is stopped and its restart policy is disabled. Its volume `you-tracker-pg17` and old `local.env` are left intact as a fallback. They do not receive subsequent edits.
 
-## What gets transferred
+## Moving from the original tracker
 
-- The private `you_data.revisions` table stores the last 30 successful saves. The highest revision is current. Each row contains a timestamp, appearance preference and a complete JSONB tracker. Thirty revisions represent 30 saves, including theme changes. A tracker includes its entire history of entries, reviews, goal versions, drafts, categories, archived goals, settings, journal lines and letters.
-- The separate `you_data.browser_imports` table retains the original browser snapshot. Existing browser data remains in place as a fallback. Once a tracker is in PostgreSQL, that database takes priority. The old browser copy does not receive new edits.
-- The first import can initialize an empty database from the old `you-yearly-v1` record at `http://127.0.0.1:5173`. A separate `localhost` dataset cannot replace the active tracker. If you expect a database backup, import it **before** starting the web app against an empty destination.
-- A save uses the revision the browser loaded. A stale tab cannot replace a newer revision. Copy unsaved edits before reloading a tab after a conflict.
-- **Settings → Export backup** downloads a JSON copy of the current tracker. **Restore backup** replaces the current tracker for all connected browsers. Use the full transfer below to include appearance, retained revisions and browser imports.
-- Full backups contain private data in plain text, including letters awaiting delivery. Store an encrypted copy on another device or backup service you control. The data directory and retained revisions alone cannot protect against loss of this computer.
+1. Stop writes from all devices, close the old app and take a database backup with the previous release or your host. Keep a copy of the matching app release.
+2. For a completely fresh start, point the app at a new empty database. To preserve the current tracker, leave the connection unchanged. Keep the old app stopped during and after conversion.
+3. On Windows, run `npm.cmd run db:up` once to provision the restricted local login and apply migrations. For later updates run `npm.cmd run db:migrate` with PostgreSQL running. For a server, follow [the deployment checklist](CI_CD.md). Startup checks migration history and required defaults without altering the database.
+4. Check `npm.cmd run db:status`, then confirm a completed review, an entry, a goal and a draft. Close old installed app windows and reopen to load the new client. Older clients cannot submit full tracker saves.
+5. Export and rehearse a new backup. The new CLI accepts relational backups made with the same migration version. For an old full backup, restore it with the matching previous release into a separate empty database, then upgrade that database. Settings still accepts portable tracker exports.
+
+The first migration copies only the latest committed tracker from `you_data.revisions` when present. It leaves the old schema untouched as a fallback. No browser profile is imported. If conversion fails, the transaction rolls back and startup stops. Before any new saves, you can run the previous release against its original schema. After new saves, the previous schema is stale. Never alternate writers between the two releases.
+
+## How storage works
+
+The [relational schema](server/migrations/001_relational.sql) uses native PostgreSQL columns with foreign keys. The database stores no JSON documents in the active schema. JSON remains the HTTP and portable backup encoding.
+
+| Table group | What it records |
+| --- | --- |
+| `settings`, `review_schedule` | Preferences, a concurrency counter and dated weekday changes |
+| `categories`, `category_styles` | Category identity and historical names and colors |
+| `goals`, `goal_versions`, `fields`, `field_versions`, `rules`, `charts` | Stable IDs and versioned goal definitions, including subgoals |
+| `entries`, `daily_checkins`, `journal`, `letters` | Typed field values keyed by field and date, daily completion, lines and correspondence |
+| `reviews`, `review_goals`, `review_checkins`, `review_questions`, `review_answers` | Review periods, frozen versions, checked fields and individual answers |
+| `drafts`, `draft_values`, `draft_answers` | Unfinished inputs kept separate from measured progress |
+
+Each save updates changed records inside one transaction. A stale device must reload before saving. Correcting an entry updates the measurements used by historical reviews. Editing a goal creates a new definition for current and future reviews. Archiving keeps history intact.
+
+**Recovery has changed.** The revision counter no longer stores the last 30 whole trackers. Arrange regular database backups and test a restore. Settings → Restore backup replaces the tracker for every connected device. A CLI export includes the relational rows and theme. Protect backups with encryption because they contain private text and undelivered letters.
+
+## Before merging database changes
+
+Follow [the append-only workflow](CI_CD.md). `npm.cmd run ci` runs the migration checks, release build, production tests and PostgreSQL rehearsals. The database tests create and remove randomly named temporary databases. They use synthetic data and ignore the app connection URL.
+
+For a production rollout, first test the upgrade on an isolated copy of the prior database. Add compatible columns before making them required or removing older columns. Back up before deployment and validate the result before reopening writes. Database migrations do not reverse automatically on a code rollback.
 
 ## 1. Freeze writes and export
 
@@ -53,7 +77,7 @@ npm.cmd run db:verify -- "$backup"
 if ($LASTEXITCODE -ne 0) { throw "Source verification failed" }
 ```
 
-Keep the path in `$backup` for the remaining steps. The exporter writes a new file and checks its contents. Verification compares every revision and browser import with the connected database. A later save will cause an older backup to differ.
+Keep the path in `$backup` for the remaining steps. The exporter writes a new file and checks its contents. Verification compares every exported row with the connected database. A later save will cause an older backup to differ.
 
 Optional restore rehearsal on the native Windows installation
 
@@ -61,28 +85,22 @@ Optional restore rehearsal on the native Windows installation
 npm.cmd run db:rehearse -- "$backup"
 ```
 
-This creates a temporary database with a random name on the native cluster, restores and verifies every row, checks that an occupied destination rejects the import, tests concurrent saves with synthetic data, then drops only that temporary database. The original database stays untouched.
+This creates a temporary database with a random name on the native cluster, restores and verifies every row, checks that an occupied destination rejects the import, then drops only that temporary database. The original database stays untouched.
 
 ## 2. Prepare the destination
 
-Use a new PostgreSQL database or a dedicated empty `you_data` schema. The importer creates the schema and tables in a transaction. It refuses to overwrite existing tracker rows. It does not copy database users, passwords, unrelated schemas, server configuration or extensions.
+Use a new PostgreSQL database or a dedicated empty `you` schema. Run migrations first to create the schema and required reference data. Import refuses to overwrite existing tracker rows. It does not copy database users, passwords, unrelated schemas, server configuration or extensions.
 
 ### Supabase
 
-1. Create or select a project. Keep `you_data` private and out of the schemas exposed by the Data API.
+1. Create or select a project. Keep `you` private and out of the schemas exposed by the Data API.
 2. In the project's **Connect** panel, use a direct PostgreSQL connection if accessible. For an IPv4-only client, choose the shared **Session** pooler. Copy the exact hostname, database, port and username supplied for that endpoint. See [Supabase connection options](https://supabase.com/docs/guides/database/connecting-to-postgres).
 3. Use a database login for the migration. The Supabase project URL and API keys cannot be used here. If the direct endpoint requires a CA, download the project's root certificate and set `YOU_DB_CA` below. See the [Supabase SSL guide](https://supabase.com/docs/guides/database/connecting-to-postgres/ssl).
-4. If the migration role owns the new schema, give a dedicated runtime login the permissions below and switch to that login after verification. For a session pooler use the username format for the chosen role and project.
+4. Provision a separate restricted runtime login before migrating. Use its PostgreSQL role name in `YOU_RUNTIME_ROLE`. For a session pooler use the provider's required username format in the connection URL.
 
 ### Self-hosted PostgreSQL
 
-Create a UTF-8 database, for example `you_tracker`, on a supported PostgreSQL server. Use a direct connection with a certificate valid for its hostname. Limit network access to the app host. The migration login needs permission to create a schema in the chosen database or ownership of an empty `you_data` schema. An administrator can prepare the latter with
-
-```sql
-CREATE SCHEMA you_data AUTHORIZATION you_migrator;
-```
-
-Substitute your actual migration role. No Supabase-specific features are required.
+Create a UTF-8 database, for example `you_tracker`, on a supported PostgreSQL server. Use a direct connection with a certificate valid for its hostname. Limit network access to the app host. The migration login needs permission to create and own the tracker schema. Provision a second ordinary login named `you_runtime` with no ownership, admin privileges or inherited roles. Migration 003 grants it access to application records.
 
 ## 3. Configure and import
 
@@ -99,6 +117,9 @@ Never prefix these settings with `VITE_`. Never put them in the client code or c
 if ($env:YOU_DATABASE_URL -or $env:YOU_DB_CA) { throw "Clear connection overrides first" }
 $env:YOU_DB_CONFIG = Join-Path $HOME '.you-tracker\destination.env'
 if (!(Test-Path -LiteralPath $env:YOU_DB_CONFIG)) { throw "Missing destination file" }
+$env:YOU_RUNTIME_ROLE = 'you_runtime'
+npm.cmd run db:migrate
+if ($LASTEXITCODE -ne 0) { throw "Migration failed" }
 npm.cmd run db:import -- "$backup"
 if ($LASTEXITCODE -ne 0) { throw "Import failed. Keep using the source." }
 npm.cmd run db:verify -- "$backup"
@@ -110,15 +131,7 @@ If you reopened PowerShell, set `$backup` to the saved file path first. Import c
 
 ## 4. Switch the app
 
-For a separate runtime login, create the login securely through your database administration tools. As the schema owner grant it the following permissions, substituting the login name. Deletion on revisions allows the server to enforce retention.
-
-```sql
-GRANT USAGE ON SCHEMA you_data TO you_app;
-GRANT SELECT, INSERT, DELETE ON you_data.revisions TO you_app;
-GRANT SELECT, INSERT ON you_data.browser_imports TO you_app;
-```
-
-Put the runtime connection in a private `runtime.env` file with the same format. If the destination already uses a dedicated application role, keep using its config file. Run verification using the final login before making any edits.
+Use the restricted runtime login in a separate private `runtime.env` file in the same format. The app rejects an owner connection. Keep the destination owner file only for migrations. Run verification using the runtime login before editing.
 
 ```powershell
 $env:YOU_DB_CONFIG = Join-Path $HOME '.you-tracker\runtime.env'
@@ -127,7 +140,7 @@ if ($LASTEXITCODE -ne 0) { throw "Check the runtime connection and grants" }
 npm.cmd run dev
 ```
 
-Use `destination.env` in that command if it is also the runtime file. The variable applies to this PowerShell session. **Set it in each new session before starting the app** or set the per-user variable once after successful testing.
+The variable applies to this PowerShell session. **Set it in each new session before starting the app** or set the per-user variable once after successful testing.
 
 ```powershell
 [Environment]::SetEnvironmentVariable('YOU_DB_CONFIG', $env:YOU_DB_CONFIG, 'User')
@@ -151,13 +164,4 @@ npm.cmd run dev
 
 **If the database is unavailable**, check the native startup log and run `npm.cmd run db:up` locally, or verify the remote connection file and CA. Retry loading. Avoid creating an empty tracker if you expect existing records.
 
-**If a save was accidental**, export the current database first. To recover a retained revision, inspect the revision numbers and timestamps in the full backup. This example writes a separate JSON file suitable for **Settings → Restore backup** and leaves the original backup unchanged.
-
-```powershell
-node -e "const fs=require('node:fs'),d=JSON.parse(fs.readFileSync(process.argv[1],'utf8')); console.table(d.revisions.map(({revision,saved_at})=>({revision,saved_at})))" "$backup"
-$revision = Read-Host 'Revision to recover'
-$out = Join-Path $HOME ".you-tracker\recovered-$revision.json"
-node -e "const fs=require('node:fs'),d=JSON.parse(fs.readFileSync(process.argv[1],'utf8')),r=d.revisions.find(x=>x.revision===Number(process.argv[2])); if(!r)throw Error('Unknown revision'); fs.writeFileSync(process.argv[3],JSON.stringify(r.tracker),{flag:'wx'})" "$backup" "$revision" "$out"
-```
-
-An app restore creates a new revision and leaves the current theme in place. For disaster recovery on a new computer, install the project dependencies, start a fresh local database with `npm.cmd run db:up`, then run `db:import` and `db:verify` with the full backup before launching the app.
+**If a save was accidental**, export the current state first. Restore a known good backup to a separate empty database with the matching release, run `db:verify`, then inspect it before switching the application connection. Keep both backups until you confirm recovery.

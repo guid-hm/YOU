@@ -44,7 +44,7 @@ Use **New → Background Worker**. A [Render worker](https://render.com/docs/bac
 
 ## 2. Prepare the private repository
 
-Use a deployment branch. Keep the three deployment helpers below in the branch. They run only when selected in Render. Use **LF** line endings for shell scripts. Push the project source, including `package.json`, `package-lock.json`, `index.html`, `vite.config.js`, `src`, `public`, `server`, `scripts` and the new files to a **private** Git repository. Review the staged files. Exclude backups, credentials, .env files, Tailscale state, node_modules, dist and release. The previous Linux release archive is for systemd and lacks the build scripts needed here.
+Use a deployment branch. Keep the deployment helpers below in the branch. They run only when selected in Render. Use **LF** line endings for shell scripts. Push the project source, including `package.json`, `package-lock.json`, `index.html`, `vite.config.js`, `src`, `public`, `server`, `scripts` and the new files to a **private** Git repository. Review the staged files. Exclude backups, credentials, .env files, Tailscale state, node_modules, dist and release. The previous Linux release archive is for systemd and lacks the build scripts needed here.
 
 ### [Build script](deploy/render-build.sh)
 
@@ -74,12 +74,14 @@ Select **New → Background Worker**, connect the private repository and choose 
 | Region | Same as Postgres |
 | Instance | Small paid instance, one replica |
 | Build command | `bash deploy/render-build.sh` |
+| Pre-deploy command | `npm run render:predeploy` |
 | Start command | `bash deploy/render-start.sh` |
-| Auto-deploy | Off during setup |
+| Auto-deploy | Off during setup, then **After CI Checks Pass** |
 | Persistent disk | Mount at `/var/data`, 1 GB is enough for identity state |
 | `NODE_VERSION` | A supported Node 24 release, for example `24` |
 | `YOU_TS_VERSION` | Exact stable Tailscale version number from section 2 |
-| `YOU_DATABASE_URL` | Internal Database URL without query parameters |
+| `YOU_DATABASE_URL` | Internal URL for the separate restricted app login |
+| `YOU_MIGRATION_URL` | Internal URL for the owner of the same database. See [CI setup](CI_CD.md) before enabling deployment. |
 | `YOU_RENDER_DB_HOST` | Internal hostname only, no port |
 | `YOU_ORIGIN` | `https://you-tracker.example.ts.net` with your actual DNS suffix, no trailing slash |
 | `YOU_TAILSCALE_LOGIN` | Exact Tailscale login of the person using both devices |
@@ -95,7 +97,7 @@ Use [Render environment settings](https://render.com/docs/configure-environment-
 
 ## 5. Transfer the current tracker once
 
-The Windows tracker currently includes four personal goals alongside example data. This migration copies the entire database unchanged, including retained revisions, drafts, letters and the original browser import. Removing examples is a separate decision. Keep the old Windows database and an encrypted backup. Do not commit the backup or upload it to GitHub.
+If the existing Render database already holds your tracker, skip the transfer. Back up the database, stop the old worker and follow the [upgrade steps](DATABASE_MIGRATION.md#moving-from-the-original-tracker). With `YOU_PREFLIGHT=0`, Render runs the migration command in a separate pre-deploy step. Worker startup only checks the schema. Follow [the CI setup steps](CI_CD.md) before changing either login. For a fresh database, the steps below transfer the relational tables from Windows. Use the same release at both ends. Keep the old Windows database and an encrypted backup. Do not commit the backup or upload it to GitHub.
 
 ### Export on Windows
 
@@ -130,6 +132,9 @@ try {
   if ($target.Host -notlike '*.render.com' -or $target.AbsolutePath -ne '/you_tracker' -or $target.Query) {
     throw 'Check the full external hostname, database name and URL format'
   }
+  $env:YOU_RUNTIME_ROLE = 'you_runtime'
+  npm.cmd run db:migrate
+  if ($LASTEXITCODE) { throw 'Migration failed' }
   npm.cmd run db:import -- $backup
   if ($LASTEXITCODE) { throw 'Import failed. Inspect the destination before retrying.' }
   npm.cmd run db:verify -- $backup
@@ -137,7 +142,7 @@ try {
   npm.cmd run db:status
   if ($LASTEXITCODE) { throw 'Status check failed' }
 } finally {
-  Remove-Item Env:YOU_DATABASE_URL -ErrorAction SilentlyContinue
+  Remove-Item Env:YOU_DATABASE_URL, Env:YOU_RUNTIME_ROLE -ErrorAction SilentlyContinue
   $secret.Dispose()
   Remove-Variable secret, target -ErrorAction SilentlyContinue
 }
@@ -145,7 +150,7 @@ try {
 
 **Immediately remove the temporary IP rule, including on failure.** Confirm external access is disabled again. Clear the copied database URL from your clipboard. The import only accepts an empty destination. If an import was interrupted, verify what is present before taking further action. Avoid deleting or reinitializing either database.
 
-Compare the counts and look for successful full verification. When they match, change `YOU_PREFLIGHT` to `0` and redeploy the worker. Use the same private HTTPS address on both devices. Confirm all four custom goals in Goals. The two course goals start January 1, 2027. Their daily fields appear only when active.
+Compare the counts and look for successful full verification. When they match, change `YOU_PREFLIGHT` to `0` and redeploy the worker. Use the same private HTTPS address on both devices. Check your goals, a completed review and a draft.
 
 ## 6. Install, maintain and recover
 

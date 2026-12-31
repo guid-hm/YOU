@@ -4,8 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { parseEnv } from 'node:util'
 import { execFileSync, spawnSync } from 'node:child_process'
 import pg from 'pg'
-import { home, localFile as nativeFile } from './config.js'
-import { tables } from './store.js'
+import { home, localFile as nativeFile, runtimeFile } from './config.js'
 
 const root = process.env.LOCALAPPDATA || home
 const bin = process.env.YOU_PG_BIN || join(root, 'Programs', 'YOU-PostgreSQL', '18', 'bin')
@@ -26,6 +25,40 @@ function settings() {
   )
     throw Error('Unexpected native credentials. Check native.env.')
   return { uri, admin: local.YOU_ADMIN_PASSWORD }
+}
+
+// Provision only the login here, like the owner above. Migration 003 grants table access.
+async function provisionRuntime(admin) {
+  const exists = (await admin.query("SELECT 1 FROM pg_roles WHERE rolname='you_runtime'")).rowCount
+  if (!existsSync(runtimeFile)) {
+    if (exists)
+      throw Error(
+        'Missing native-runtime.env for existing you_runtime login. Recover it before continuing.',
+      )
+    const password = randomBytes(32).toString('hex')
+    writeFileSync(
+      runtimeFile,
+      'YOU_DATABASE_URL=postgresql://you_runtime:' +
+        password +
+        '@' +
+        host +
+        ':' +
+        port +
+        '/you_tracker\n',
+      { flag: 'wx', mode: 0o600 },
+    )
+  }
+  const uri = new URL(parseEnv(readFileSync(runtimeFile, 'utf8')).YOU_DATABASE_URL)
+  if (
+    uri.host !== host + ':' + port ||
+    uri.pathname !== '/you_tracker' ||
+    uri.username !== 'you_runtime' ||
+    !/^[a-f0-9]{64}$/.test(uri.password) ||
+    uri.search ||
+    uri.hash
+  )
+    throw Error('Unexpected native runtime settings.')
+  if (!exists) await admin.query("CREATE ROLE you_runtime LOGIN PASSWORD '" + uri.password + "'")
 }
 
 export function nativeTestUrl(name) {
@@ -111,27 +144,27 @@ export async function startNative({ setup = false } = {}) {
       'Missing native PostgreSQL data or credentials. Check your backups before running npm run db:up.',
     )
   }
-  const { uri } = settings()
   if (!isRunning())
     execFileSync(ctl, ['start', '-D', data, '-l', log, '-w'], { windowsHide: true, stdio: 'inherit' })
   if (setup) {
+    const { uri } = settings()
     const admin = await localAdmin()
     try {
       if (!(await admin.query("SELECT 1 FROM pg_roles WHERE rolname='you_app'")).rowCount)
         await admin.query("CREATE ROLE you_app LOGIN PASSWORD '" + uri.password + "'")
       if (!(await admin.query("SELECT 1 FROM pg_database WHERE datname='you_tracker'")).rowCount)
         await admin.query('CREATE DATABASE you_tracker OWNER you_app')
+      await provisionRuntime(admin)
     } finally {
       await admin.end()
     }
   }
-  const app = await connect({ user: 'you_app', password: uri.password, database: 'you_tracker' })
+  if (!existsSync(runtimeFile))
+    throw Error('Run npm run db:up to configure the restricted local app login.')
+  const runtime = new URL(parseEnv(readFileSync(runtimeFile, 'utf8')).YOU_DATABASE_URL)
+  const app = await connect({ user: 'you_runtime', password: runtime.password, database: 'you_tracker' })
   try {
-    if (setup) {
-      await app.query('CREATE SCHEMA IF NOT EXISTS you_data AUTHORIZATION you_app')
-      await app.query(tables)
-    }
-    await app.query('SELECT revision FROM you_data.revisions LIMIT 1')
+    await app.query('SELECT 1')
     console.log('Native PostgreSQL is ready at 127.0.0.1:5432.')
   } finally {
     await app.end()

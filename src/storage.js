@@ -1,7 +1,6 @@
 import { serializeTracker, upgradeReviews } from './model.js'
+import { changesFor } from './changes.js'
 
-const legacyKey = 'you-yearly-v1'
-const migratedKey = 'you-postgres-import-v1'
 export const offline =
   'Your tracker is unavailable. Check your connection and make sure the app server and PostgreSQL are running.'
 
@@ -23,39 +22,20 @@ export async function request(path = '', body) {
   return response.json()
 }
 
-export function saveTracker(db, theme, revision) {
-  return request('', { tracker: JSON.parse(serializeTracker(db)), theme, revision })
+export function saveTracker(db, theme, revision, before, restore = false) {
+  return request('', {
+    format: 'rows-v1',
+    theme,
+    revision,
+    ...(restore ? { restore: JSON.parse(serializeTracker(db)) } : { changes: changesFor(before, db) }),
+  })
 }
-export function unpack({ tracker, revision, theme }) {
+export function unpack({ tracker, revision, theme, questions }) {
   if (!Number.isInteger(revision) || revision <= 0 || !tracker) throw Error('Invalid tracker')
-  return { db: upgradeReviews(tracker), theme, revision }
+  return { db: upgradeReviews(tracker), theme, revision, questions }
 }
 
 export async function loadTracker() {
-  let saved = await request()
-  if (saved.revision > 0) return unpack(saved)
-  let raw, imported, theme
-  if (location.origin === 'http://127.0.0.1:5173') {
-    try {
-      raw = localStorage.getItem(legacyKey)
-      imported = localStorage.getItem(migratedKey)
-      theme = localStorage.getItem('you-theme') === 'light' ? 'light' : 'dark'
-    } catch {
-      /* PostgreSQL remains accessible with browser storage disabled. */
-    }
-  }
-  if (raw && !imported) {
-    const tracker = JSON.parse(raw)
-    upgradeReviews(tracker)
-    const result = await request('/legacy', { tracker, theme })
-    saved = await request()
-    if (saved.revision > 0 && result.id) {
-      try {
-        localStorage.setItem(migratedKey, result.id)
-      } catch {
-        /* Imports are idempotent. */
-      }
-    }
-  }
+  const saved = await request()
   return saved.revision === 0 ? null : unpack(saved)
 }

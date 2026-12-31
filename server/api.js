@@ -1,5 +1,6 @@
 import { poolFor } from './config.js'
-import { current, validSnapshot, captureLegacy, saveSnapshot } from './store.js'
+import { current, getRevision, saveChanges } from './store.js'
+import { InvalidChange } from './write.js'
 
 export function trustedHost(req, site) {
   const host = req.headers.host
@@ -58,25 +59,22 @@ export function trackerApi(open = poolFor, site = null) {
       pool ??= open()
       if (req.method === 'GET' && path === '/api/tracker') return send(200, await current(pool))
       if (req.method === 'GET' && path === '/api/tracker/revision') {
-        const { rows } = await pool.query(
-          'SELECT coalesce(max(revision),0) AS revision FROM you_data.revisions',
-        )
-        return send(200, rows[0])
+        return send(200, await getRevision(pool))
       }
       if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json')
         return send(405, { error: 'Invalid request' })
+      if (path !== '/api/tracker') return send(404, { error: 'Unknown operation' })
       const data = await readBody(req)
-      if (!validSnapshot(data)) return send(400, { error: 'Invalid tracker' })
-      if (path === '/api/tracker/legacy') {
-        if (site || req.headers.origin !== 'http://127.0.0.1:5173')
-          return send(403, { error: 'Only the original tracker can be imported' })
-        return send(200, await captureLegacy(pool, data, req.headers.origin))
-      }
-      if (path !== '/api/tracker' || !Number.isSafeInteger(data.revision) || data.revision < 0)
-        return send(400, { error: 'Invalid revision' })
-      const result = await saveSnapshot(pool, data)
+      if (data?.format !== 'rows-v1') return send(409, { error: 'Reload to use the latest tracker' })
+      const result = await saveChanges(pool, data)
       return result ? send(200, result) : send(409, { error: 'Newer revision exists' })
     } catch (error) {
+      if (
+        error instanceof InvalidChange ||
+        error instanceof TypeError ||
+        /^(22|23|P0002)/.test(error.code ?? '')
+      )
+        return send(400, { error: 'Invalid tracker change' })
       if (error instanceof RangeError) return send(413, { error: 'Tracker exceeds size limit' })
       if (error instanceof SyntaxError) return send(400, { error: 'Invalid JSON' })
       console.error('Tracker database unavailable:', error.code || error.name)

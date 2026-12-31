@@ -1,6 +1,7 @@
 set -euo pipefail
 [[ "${RENDER:-}" == true ]] || exit 1
-npm ci --include=dev
+unset YOU_MIGRATION_URL YOU_DATABASE_URL
+npm ci --include=dev --ignore-scripts
 npm test
 npm run build
 npm run test:production

@@ -74,42 +74,32 @@ test('production restricts static and API requests to the configured Serve ident
   assert.equal((await get('/api/tracker', { ...apiHeaders, origin: site.origin }, 'POST')).code, 405)
 })
 test('private HTTPS writes reach the tracker and stale device saves are rejected', async (t) => {
-  const tracker = {
-    name: '',
-    weekday: 0,
-    goals: [],
-    letters: [],
-    checks: {},
-    entries: {},
-    lines: {},
-    reviews: {},
-  }
-  let row = { revision: 1, tracker, theme: 'dark' }
+  let revision = 1
   const pool = {
     connect: async () => pool,
     release() {},
     end() {},
     async query(sql, values) {
-      if (sql.startsWith('INSERT INTO you_data.revisions')) {
-        if (values[0] !== row.revision) return { rows: [] }
-        row = { revision: row.revision + 1, theme: values[1], tracker: JSON.parse(values[2]) }
+      if (sql.startsWith('UPDATE settings SET revision=')) {
+        if (values[0] !== revision) return { rowCount: 0, rows: [] }
+        revision++
       }
-      return { rows: [row] }
+      return { rowCount: 1, rows: [{ revision }] }
     },
   }
   const call = await serve(t, site, pool)
   const headers = { ...apiHeaders, origin: site.origin, 'content-type': 'application/json' }
-  const body = JSON.stringify({ ...row, theme: 'light' })
-  assert.equal((await call('/api/tracker/legacy', headers, 'POST', body)).code, 403)
+  const body = JSON.stringify({ format: 'rows-v1', revision, theme: 'light', changes: {} })
+  assert.equal((await call('/api/tracker/legacy', headers, 'POST', body)).code, 404)
   assert.equal((await call('/api/tracker', headers, 'POST', body)).code, 200)
   assert.equal((await call('/api/tracker', headers, 'POST', body)).code, 409)
-  const saved = await call('/api/tracker', apiHeaders)
+  const saved = await call('/api/tracker/revision', apiHeaders)
   assert.equal(saved.headers['cache-control'], 'no-store')
-  assert.deepEqual(JSON.parse(saved.body), { revision: 2, tracker, theme: 'light' })
+  assert.deepEqual(JSON.parse(saved.body), { revision: 2 })
 })
 test('local mode serves only built files and a complete standalone manifest', async (t) => {
   const get = await serve(t, null)
-  assert.equal((await get('/api/tracker', { 'x-you-tracker': '1' })).code, 200)
+  assert.equal((await get('/api/tracker/revision', { 'x-you-tracker': '1' })).code, 200)
   assert.equal((await get('/', proxy)).code, 403)
   for (const path of [
     '/server/start.js',

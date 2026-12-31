@@ -7,9 +7,15 @@ import pg from 'pg'
 export const home = join(homedir(), '.you-tracker')
 export const localFile = join(home, 'native.env')
 
-export function connection(file = process.env.YOU_DB_CONFIG || localFile) {
-  const config = existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {}
-  const uri = process.env.YOU_DATABASE_URL || config.YOU_DATABASE_URL
+export const runtimeFile = join(home, 'native-runtime.env')
+export const useNative = !process.env.YOU_DB_CONFIG && !process.env.YOU_DATABASE_URL
+
+export function connection(file = process.env.YOU_DB_CONFIG || runtimeFile, override) {
+  const config =
+    !override && !process.env.YOU_DATABASE_URL && file && existsSync(file)
+      ? parseEnv(readFileSync(file, 'utf8'))
+      : {}
+  const uri = override || process.env.YOU_DATABASE_URL || config.YOU_DATABASE_URL
   if (!uri) throw Error('Database settings missing. Run npm run db:up.')
   let url
   try {

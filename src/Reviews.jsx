@@ -190,16 +190,8 @@ function Results({ r, goals }) {
     </>
   )
 }
-const questions = [
-  'What went well?',
-  'What could be improved?',
-  'What prevented me from succeeding, if anything?',
-  'What should I continue doing?',
-  'What should I stop doing, if anything?',
-  'What will I change next period, if anything?',
-]
 function Review({ r }) {
-  const { db, save, notify } = useApp()
+  const { db, save, notify, questions } = useApp()
   const saved = db.reviews[r.id]
   const draft = db.drafts?.[r.id]
   const goals = reviewGoals(db, r)
@@ -312,9 +304,9 @@ function Review({ r }) {
               )}
               <small>Answer the questions that apply. One response is enough to finish.</small>
               <div className="form-grid reflections">
-                {questions.map((question, i) => (
-                  <label key={question}>
-                    {question}
+                {questions.map(({ question: i, prompt }) => (
+                  <label key={i}>
+                    {prompt}
                     <textarea
                       rows="3"
                       value={answers[i] ?? ''}
