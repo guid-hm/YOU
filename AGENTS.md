@@ -5,3 +5,7 @@
 - Ordinary tracker edits go through the app. Never run repair SQL, reset data, provision roles or point tests at a user's tracker. Test with synthetic data in temporary databases. Use explicit migration commands only on the intended database.
 - Run `npm run ci` before proposing a merge. Include a preservation test when changing stored data. Explain failures, new permissions and rollback implications. Do not weaken a test, workflow or database guard to make a change pass.
 - See [CI and deployment](CI_CD.md) for the release process.
+
+## Render database login
+
+The password manager entry for the Render PostgreSQL runtime login is `YOU Tracker - Render PostgreSQL - Runtime`. Its username is `you_runtime`. Keep the password and connection URLs out of this file and chat.
